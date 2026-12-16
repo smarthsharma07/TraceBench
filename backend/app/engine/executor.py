@@ -33,6 +33,9 @@ def validate_target(config: RunConfig) -> None:
         "::1",
     }
 
+    if not config.target_url.host:
+        raise ValueError("Target URL must include a valid host.")
+
     host = config.target_url.host.lower()
 
     if host not in allowed_hosts:

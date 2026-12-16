@@ -1,16 +1,35 @@
 import asyncio
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from app.engine.metrics import calculate_metrics
+from app.engine.models import RequestSample
 from app.schemas.run import RunConfig
 from app.services.run_manager import (
     RunManager,
     RunAlreadyActiveError,
 )
-from app.db.database import get_connection
+from app.db.database import get_connection, initialize_database
 
 
 class TestRunManager(unittest.IsolatedAsyncioTestCase):
+
+    async def asyncSetUp(self):
+        self._temp_dir = tempfile.TemporaryDirectory()
+        self._prev_db_path = os.environ.get("TRACEBENCH_DB_PATH")
+        os.environ["TRACEBENCH_DB_PATH"] = str(
+            Path(self._temp_dir.name) / "test_tracebench.db"
+        )
+        initialize_database()
+
+    async def asyncTearDown(self):
+        if self._prev_db_path is None:
+            os.environ.pop("TRACEBENCH_DB_PATH", None)
+        else:
+            os.environ["TRACEBENCH_DB_PATH"] = self._prev_db_path
+        self._temp_dir.cleanup()
 
     async def test_start_run(self):
 
@@ -25,14 +44,25 @@ class TestRunManager(unittest.IsolatedAsyncioTestCase):
             authorized_target=True,
         )
 
-        run_id = await manager.start_run(config)
+        async def mock_execution(cfg):
+            samples = [
+                RequestSample(i, float(i), 10.0, 200, "success")
+                for i in range(1, cfg.total_requests + 1)
+            ]
+            return samples, calculate_metrics(samples, duration_ms=50.0), 50.0
 
-        self.assertIsNotNone(run_id)
-        self.assertEqual(manager.active_run_id, run_id)
+        with patch(
+            "app.services.run_manager.execute_workload",
+            new=mock_execution,
+        ):
+            run_id = await manager.start_run(config)
 
-        # Wait for the background task to finish.
-        task = manager._tasks[run_id]
-        await task
+            self.assertIsNotNone(run_id)
+            self.assertEqual(manager.active_run_id, run_id)
+
+            # Wait for the background task to finish.
+            task = manager._tasks[run_id]
+            await task
 
         self.assertIsNone(manager.active_run_id)
 
@@ -220,6 +250,137 @@ class TestRunManager(unittest.IsolatedAsyncioTestCase):
             ).fetchone()
 
         self.assertEqual(run["status"], "cancelled")
+
+    async def test_concurrent_start_run_only_allows_one(self):
+
+        manager = RunManager()
+        release_execution = asyncio.Event()
+
+        config = RunConfig(
+            target_url="http://127.0.0.1:9000/api/test",
+            method="GET",
+            total_requests=10,
+            concurrency=2,
+            timeout_seconds=5,
+            authorized_target=True,
+        )
+
+        async def mock_execution(cfg):
+            await release_execution.wait()
+            return [], calculate_metrics([], duration_ms=10.0), 10.0
+
+        with patch(
+            "app.services.run_manager.execute_workload",
+            new=mock_execution,
+        ):
+            results = await asyncio.gather(
+                manager.start_run(config),
+                manager.start_run(config),
+                return_exceptions=True,
+            )
+
+            run_ids = [r for r in results if isinstance(r, str)]
+            errors = [r for r in results if isinstance(r, RunAlreadyActiveError)]
+
+            self.assertEqual(len(run_ids), 1)
+            self.assertEqual(len(errors), 1)
+
+            release_execution.set()
+            task = manager._tasks.get(run_ids[0])
+            if task is not None:
+                await asyncio.wait_for(task, timeout=2)
+
+        self.assertIsNone(manager.active_run_id)
+
+    async def test_cancel_during_finalization_returns_false(self):
+
+        import threading
+
+        manager = RunManager()
+        loop = asyncio.get_running_loop()
+        finalizing_started = asyncio.Event()
+        release_finalize = threading.Event()
+
+        config = RunConfig(
+            target_url="http://127.0.0.1:9000/api/test",
+            method="GET",
+            total_requests=2,
+            concurrency=1,
+            timeout_seconds=5,
+            authorized_target=True,
+        )
+
+        async def mock_execution(cfg):
+            return [], calculate_metrics([], duration_ms=10.0), 10.0
+
+        from app.db import run_repository as repo
+
+        original_complete = repo.complete_run
+
+        def blocking_complete(*args, **kwargs):
+            loop.call_soon_threadsafe(finalizing_started.set)
+            release_finalize.wait(timeout=5)
+            return original_complete(*args, **kwargs)
+
+        with (
+            patch("app.services.run_manager.execute_workload", new=mock_execution),
+            patch("app.services.run_manager.complete_run", side_effect=blocking_complete),
+        ):
+            run_id = await manager.start_run(config)
+            await asyncio.wait_for(finalizing_started.wait(), timeout=2)
+
+            cancelled = await manager.cancel_run(run_id)
+            self.assertFalse(cancelled)
+
+            release_finalize.set()
+            task = manager._tasks.get(run_id)
+            if task is not None:
+                await asyncio.wait_for(task, timeout=2)
+
+        with get_connection() as conn:
+            run = conn.execute(
+                "SELECT status FROM runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+
+        self.assertEqual(run["status"], "completed")
+        self.assertIsNone(manager.active_run_id)
+
+    async def test_execution_failure_marks_run_failed(self):
+
+        manager = RunManager()
+
+        config = RunConfig(
+            target_url="http://127.0.0.1:9000/api/test",
+            method="GET",
+            total_requests=5,
+            concurrency=1,
+            timeout_seconds=5,
+            authorized_target=True,
+        )
+
+        async def failing_execution(cfg):
+            raise RuntimeError("Simulated execution failure")
+
+        with patch(
+            "app.services.run_manager.execute_workload",
+            new=failing_execution,
+        ):
+            run_id = await manager.start_run(config)
+            task = manager._tasks[run_id]
+            await asyncio.wait_for(task, timeout=2)
+
+        self.assertIsNone(manager.active_run_id)
+        self.assertNotIn(run_id, manager._tasks)
+
+        with get_connection() as conn:
+            run = conn.execute(
+                "SELECT status, duration_ms FROM runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+
+        self.assertEqual(run["status"], "failed")
+        self.assertIsNotNone(run["duration_ms"])
 
 
 

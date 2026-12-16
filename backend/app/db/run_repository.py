@@ -6,7 +6,6 @@ from app.db.database import get_connection
 from app.schemas.run import RunConfig
 from app.engine.models import RequestSample
 from app.engine.metrics import RunMetrics
-from datetime import datetime, timezone 
 
 
 def create_run(config: RunConfig) -> str:

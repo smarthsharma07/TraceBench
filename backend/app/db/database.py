@@ -1,9 +1,13 @@
 
+import logging
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+
+logger = logging.getLogger(__name__)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
@@ -11,6 +15,19 @@ DATA_DIR = BACKEND_DIR / "data"
 DB_PATH = DATA_DIR / "tracebench.db"
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
+
+
+def get_db_path() -> Path:
+    """
+    Return the configured SQLite database path.
+    Defaults to backend/data/tracebench.db.
+    """
+
+    configured = os.environ.get("TRACEBENCH_DB_PATH")
+    if configured:
+        return Path(configured)
+
+    return DB_PATH
 
 
 @contextmanager
@@ -22,8 +39,10 @@ def get_connection() -> Iterator[sqlite3.Connection]:
     rolls back on exceptions, and closes the connection.
     """
 
+    db_path = get_db_path()
+
     connection = sqlite3.connect(
-        DB_PATH,
+        db_path,
         timeout=5.0
     )
 
@@ -50,7 +69,8 @@ def initialize_database() -> None:
     using the SQL schema file.
     """
 
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    db_path = get_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
 
     schema = SCHEMA_PATH.read_text(encoding="utf-8")
 
@@ -61,4 +81,4 @@ def initialize_database() -> None:
 
         connection.executescript(schema)
 
-    print(f"Database initialized at: {DB_PATH}")
+    logger.info("Database initialized at: %s", db_path)

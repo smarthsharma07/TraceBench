@@ -4,13 +4,6 @@ import time
 
 from app.schemas.run import RunConfig
 
-from app.db.run_repository import (
-    create_run,
-    mark_run_started,
-    complete_run,
-    mark_run_failed,
-)
-
 from app.engine.executor import (
     execute_workload,
     validate_target,
@@ -279,7 +272,7 @@ class RunManager:
                     if self._active_run_id == run_id:
                         self._active_run_id = None
 
-    logger.info("Run Manager shutdown complete")
+        logger.info("Run Manager shutdown complete")
 
 
 
