@@ -63,8 +63,23 @@ class TestMetrics(unittest.TestCase):
 
     def test_empty_samples(self):
 
-        with self.assertRaises(ValueError):
-            calculate_metrics([], duration_ms=1000)
+        metrics = calculate_metrics(
+            [],
+            duration_ms=1000
+        )
+
+        self.assertEqual(metrics.completed_count, 0)
+        self.assertEqual(metrics.success_count, 0)
+        self.assertEqual(metrics.failure_count, 0)
+        self.assertEqual(metrics.timeout_count, 0)
+
+        self.assertIsNone(metrics.avg_latency_ms)
+        self.assertIsNone(metrics.p50_ms)
+        self.assertIsNone(metrics.p95_ms)
+        self.assertIsNone(metrics.p99_ms)
+
+        self.assertEqual(metrics.throughput_rps, 0)
+        self.assertEqual(metrics.error_rate, 0)
 
 if __name__ == "__main__":
     unittest.main()

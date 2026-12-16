@@ -230,3 +230,189 @@ def mark_run_failed(run_id: str, duration_ms: float) -> None:
             raise ValueError(
                 "Run does not exist or is not running"
             )
+
+
+def mark_run_cancelled(run_id: str, duration_ms: float) -> None:
+    """
+    Mark an active run as cancelled.
+    """
+
+    finished_at = datetime.now(timezone.utc).isoformat()
+
+    with get_connection() as connection:
+
+        cursor = connection.execute(
+            """
+            UPDATE runs
+            SET status = ?,
+                finished_at = ?,
+                duration_ms = ?
+            WHERE id = ?
+              AND status = ?
+            """,
+            (
+                "cancelled",
+                finished_at,
+                duration_ms,
+                run_id,
+                "running",
+            ),
+        )
+
+        if cursor.rowcount != 1:
+            raise ValueError(
+                "Run does not exist or is not running"
+            )
+
+def get_run(run_id: str) -> dict | None:
+    """
+    Retrieve a single run by its UUID.
+    """
+
+    with get_connection() as connection:
+
+        row = connection.execute(
+            """
+            SELECT *
+            FROM runs
+            WHERE id = ?
+            """,
+            (run_id,),
+        ).fetchone()
+
+    return dict(row) if row is not None else None
+
+
+def list_runs(
+    limit: int = 20,
+    offset: int = 0,
+) -> list[dict]:
+    """
+    Retrieve paginated run history.
+    Newest runs appear first.
+    """
+
+    if not 1 <= limit <= 100:
+        raise ValueError("Limit must be between 1 and 100")
+
+    if offset < 0:
+        raise ValueError("Offset cannot be negative")
+
+    with get_connection() as connection:
+
+        rows = connection.execute(
+            """
+            SELECT *
+            FROM runs
+            ORDER BY created_at DESC, id DESC
+            LIMIT ?
+            OFFSET ?
+            """,
+            (limit, offset),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+def get_run_samples(
+    run_id: str,
+    limit: int = 100,
+    offset: int = 0,
+) -> list[dict]:
+
+    if not 1 <= limit <= 1000:
+        raise ValueError("Limit must be between 1 and 1000")
+
+    if offset < 0:
+        raise ValueError("Offset cannot be negative")
+
+    with get_connection() as connection:
+
+        rows = connection.execute(
+            """
+            SELECT
+                sequence_number,
+                started_offset_ms,
+                latency_ms,
+                status_code,
+                outcome,
+                error_type
+            FROM request_samples
+            WHERE run_id = ?
+            ORDER BY sequence_number ASC
+            LIMIT ?
+            OFFSET ?
+            """,
+            (run_id, limit, offset),
+        ).fetchall()
+
+    return [dict(row) for row in rows]
+
+
+def recover_interrupted_runs() -> int:
+    """
+    Mark queued/running experiments from a previous
+    application process as failed.
+
+    Returns the number of recovered runs.
+    """
+
+    now = datetime.now(timezone.utc)
+    finished_at = now.isoformat()
+
+    with get_connection() as connection:
+
+        interrupted_runs = connection.execute(
+            """
+            SELECT id, started_at
+            FROM runs
+            WHERE status IN ('queued', 'running')
+            """
+        ).fetchall()
+
+        recovered_count = 0
+
+        for run in interrupted_runs:
+
+            duration_ms = None
+
+            if run["started_at"] is not None:
+
+                try:
+
+                    started_at = datetime.fromisoformat(
+                        run["started_at"]
+                    )
+
+                    if started_at.tzinfo is None:
+                        started_at = started_at.replace(
+                            tzinfo=timezone.utc
+                        )
+
+                    duration_ms = max(
+                        0.0,
+                        (now - started_at).total_seconds() * 1000,
+                    )
+
+                except ValueError:
+                    duration_ms = None
+
+            cursor = connection.execute(
+                """
+                UPDATE runs
+                SET status = ?,
+                    finished_at = ?,
+                    duration_ms = ?
+                WHERE id = ?
+                  AND status IN ('queued', 'running')
+                """,
+                (
+                    "failed",
+                    finished_at,
+                    duration_ms,
+                    run["id"],
+                ),
+            )
+
+            recovered_count += cursor.rowcount
+
+    return recovered_count

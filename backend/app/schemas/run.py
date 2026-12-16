@@ -78,4 +78,59 @@ class RunConfig(BaseModel):
 
 class RunCreateResponse(BaseModel):
     id: str
-    status: Literal["queued"]
+    status: Literal["running"]
+
+class RunResponse(BaseModel):
+
+    id: str
+
+    status: Literal[
+        "queued",
+        "running",
+        "completed",
+        "failed",
+        "cancelled",
+    ]
+
+    target_label: str
+    method: HttpMethod
+
+    total_requests: int
+    concurrency: int
+    timeout_seconds: float
+
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+
+    duration_ms: float | None = None
+
+    completed_count: int
+    success_count: int
+    failure_count: int
+    timeout_count: int
+
+    avg_latency_ms: float | None = None
+    p50_ms: float | None = None
+    p95_ms: float | None = None
+    p99_ms: float | None = None
+
+    throughput_rps: float | None = None
+    error_rate: float | None = None
+
+class RunCancelResponse(BaseModel):
+    id: str
+    status: Literal["cancelled"]
+
+class RequestSampleResponse(BaseModel):
+    sequence_number: int
+    started_offset_ms: float
+    latency_ms: float
+    status_code: int | None = None
+    outcome: Literal[
+        "success",
+        "http_error",
+        "timeout",
+        "network_error",
+    ]
+    error_type: str | None = None
