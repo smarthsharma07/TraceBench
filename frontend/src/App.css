@@ -1,0 +1,162 @@
+
+.landing {
+  min-height: 100vh;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      ellipse at 75% 45%,
+      rgba(255, 255, 255, 0.055),
+      transparent 45%
+    ),
+    #080808;
+}
+
+/* NAVIGATION */
+
+.navbar {
+  height: 82px;
+  padding: 0 clamp(24px, 7vw, 110px);
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  font-size: 0.95rem;
+}
+
+.brand-icon {
+  width: 36px;
+  height: 36px;
+
+  display: grid;
+  place-items: center;
+
+  color: #080808;
+  background: #f2f2f2;
+  border-radius: 9px;
+
+  font-size: 1.1rem;
+  letter-spacing: -0.05em;
+}
+
+.nav-label {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+}
+
+/* HERO */
+
+.hero {
+  min-height: calc(100svh - 82px);
+
+  padding: 100px clamp(24px, 7vw, 110px);
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+
+  position: relative;
+  scroll-snap-align: start;
+}
+
+.hero .eyebrow {
+  color: #aaaaaa;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+
+  padding: 9px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 100px;
+  background: var(--bg-glass);
+}
+
+.hero h1 {
+  max-width: 950px;
+  margin: 30px 0 20px;
+
+  font-size: clamp(3.3rem, 8vw, 7rem);
+  line-height: 1.02;
+  letter-spacing: -0.075em;
+  font-weight: 600;
+}
+
+.hero h1 span {
+  color: transparent;
+  -webkit-text-stroke: 1px #eeeeee;
+}
+
+.hero p {
+  max-width: 540px;
+
+  color: var(--text-secondary);
+  font-size: clamp(0.95rem, 1.5vw, 1.15rem);
+  line-height: 1.8;
+
+  margin: 0 0 32px;
+}
+
+/* BUTTON */
+
+.launch-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 24px;
+
+  padding: 15px 22px;
+
+  color: #080808;
+  background: #f2f2f2;
+
+  border: 1px solid #f2f2f2;
+  border-radius: 6px;
+
+  font-weight: 600;
+  cursor: pointer;
+
+  transition:
+    background 200ms ease,
+    color 200ms ease,
+    transform 200ms ease;
+}
+
+.launch-button:hover {
+  background: transparent;
+  color: #ffffff;
+  transform: translateY(-2px);
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 600px) {
+  .navbar {
+    height: 70px;
+  }
+
+  .nav-label {
+    font-size: 0.55rem;
+  }
+
+  .hero {
+    min-height: calc(100svh - 70px);
+    padding-top: 70px;
+    padding-bottom: 70px;
+  }
+
+  .hero h1 {
+    font-size: clamp(3rem, 12vw, 4.5rem);
+  }
+}

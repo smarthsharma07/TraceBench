@@ -1,0 +1,55 @@
+
+import "./ClosingSection.css";
+
+function ClosingSection() {
+  return (
+    <footer className="closing-section">
+
+      <section className="closing-cta">
+
+        <span className="eyebrow">
+          READY WHEN YOU ARE
+        </span>
+
+        <h2>
+          Know what happens
+          <br />
+          when your API is
+          <span> under pressure.</span>
+        </h2>
+
+        <p>
+          Configure controlled workloads, measure
+          performance and understand how your
+          APIs behave.
+        </p>
+
+        <a href="#features" className="closing-button">
+          Explore the workflow
+          <span>↗</span>
+        </a>
+
+      </section>
+
+      <div className="footer-bottom">
+
+        <div className="footer-brand">
+          <span className="brand-icon">T.</span>
+          <span>TRACEBENCH</span>
+        </div>
+
+        <span className="footer-caption">
+          API RELIABILITY & PERFORMANCE LABORATORY
+        </span>
+
+        <a href="#top" className="back-to-top">
+          BACK TO TOP ↑
+        </a>
+
+      </div>
+
+    </footer>
+  );
+}
+
+export default ClosingSection;

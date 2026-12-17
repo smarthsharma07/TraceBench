@@ -1,0 +1,165 @@
+
+.closing-section {
+  padding: 100px clamp(24px, 7vw, 110px) 25px;
+}
+
+/* CTA PANEL */
+
+.closing-cta {
+  position: relative;
+  overflow: hidden;
+
+  padding: clamp(45px, 8vw, 110px);
+
+  border: 1px solid var(--border-subtle);
+  border-radius: 24px;
+
+  background:
+    radial-gradient(
+      ellipse at 85% 20%,
+      rgba(255, 255, 255, 0.09),
+      transparent 45%
+    ),
+    linear-gradient(
+      135deg,
+      #171717,
+      #0b0b0b
+    );
+
+  backdrop-filter: blur(25px);
+  -webkit-backdrop-filter: blur(25px);
+}
+
+.closing-cta h2 {
+  max-width: 850px;
+
+  font-size: clamp(2.7rem, 6vw, 5.5rem);
+  line-height: 1.06;
+  letter-spacing: -0.07em;
+
+  margin: 30px 0 22px;
+}
+
+.closing-cta h2 span {
+  display: block;
+  color: transparent;
+  -webkit-text-stroke: 1px #eeeeee;
+}
+
+.closing-cta p {
+  max-width: 510px;
+
+  color: var(--text-secondary);
+  font-size: 1rem;
+  line-height: 1.85;
+
+  margin-bottom: 35px;
+}
+
+/* CTA BUTTON */
+
+.closing-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 30px;
+
+  padding: 16px 22px;
+
+  text-decoration: none;
+  color: #080808;
+  background: #f2f2f2;
+
+  border-radius: 6px;
+  border: 1px solid #f2f2f2;
+
+  font-weight: 600;
+
+  transition:
+    background 200ms ease,
+    color 200ms ease,
+    transform 200ms ease;
+}
+
+.closing-button:hover {
+  background: transparent;
+  color: #fff;
+  transform: translateY(-3px);
+}
+
+/* FOOTER */
+
+.footer-bottom {
+  min-height: 100px;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 65px;
+  padding: 25px 0;
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.footer-caption,
+.back-to-top {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  color: #999;
+}
+
+.back-to-top {
+  text-decoration: none;
+  transition: color 200ms ease;
+}
+
+.back-to-top:hover {
+  color: #fff;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 700px) {
+
+  .closing-section {
+    padding: 65px 18px 15px;
+  }
+
+  .closing-cta {
+    padding: 40px 24px;
+    border-radius: 17px;
+  }
+
+  .closing-cta h2 {
+    font-size: clamp(2.5rem, 10vw, 4rem);
+  }
+
+  .footer-bottom {
+    flex-wrap: wrap;
+    margin-top: 40px;
+  }
+
+  .footer-caption {
+    order: 3;
+    width: 100%;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .closing-button {
+    transition: none;
+  }
+}
