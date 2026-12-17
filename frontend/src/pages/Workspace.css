@@ -471,16 +471,79 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  scrollbar-color: #555 transparent;
+  scrollbar-width: thin;
+}
+
+.recent-runs-list::-webkit-scrollbar {
+  width: 7px;
+}
+
+.recent-runs-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.recent-runs-list::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #454545;
+  background-clip: padding-box;
+  transition: background-color 0.2s ease;
+}
+
+.recent-runs-list:hover::-webkit-scrollbar-thumb {
+  background-color: #777;
+}
+
+.recent-runs-list::-webkit-scrollbar-button {
+  display: none;
 }
 
 .recent-run-item {
-  padding: 13px 14px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.02);
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.recent-run-item:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.recent-run-entry {
+  position: relative;
+  padding: 13px 14px;
+  padding-right: 38px;
   display: flex;
   flex-direction: column;
   gap: 9px;
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.recent-run-entry:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.62);
+  outline-offset: 2px;
+  border-radius: 5px;
+}
+
+.recent-run-arrow {
+  position: absolute;
+  top: 50%;
+  right: 14px;
+  color: #666;
+  font-size: 13px;
+  line-height: 1;
+  transform: translateY(-50%);
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.recent-run-item:hover .recent-run-arrow,
+.recent-run-entry:focus-visible .recent-run-arrow {
+  color: #eee;
+  transform: translate(3px, -50%);
 }
 
 .recent-run-primary {

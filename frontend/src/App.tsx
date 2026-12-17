@@ -1,9 +1,11 @@
+import { lazy, Suspense } from "react";
 import './App.css';
 import Showcase from "./components/Showcase";
 import ClosingSection from "./components/ClosingSection";
 import { Link, Route, Routes } from "react-router-dom";
 import Workspace from "./pages/Workspace";
 
+const RunDetails = lazy(() => import("./pages/RunDetails"));
 
 function LandingPage() {
   return (
@@ -55,6 +57,14 @@ function App() {
       <Route path="/" element={<LandingPage />} />
 
       <Route path="/app" element={<Workspace />} />
+      <Route
+        path="/app/runs/:runId"
+        element={
+          <Suspense fallback={<div className="route-loading">Loading run analysis…</div>}>
+            <RunDetails />
+          </Suspense>
+        }
+      />
     </Routes>
   );
 }

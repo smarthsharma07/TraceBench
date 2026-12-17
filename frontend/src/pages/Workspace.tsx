@@ -829,38 +829,37 @@ function Workspace() {
                   <ul className="recent-runs-list">
                     {runs.map((run) => (
                       <li key={run.id} className="recent-run-item">
-                        <div className="recent-run-primary">
-                          <div className="recent-run-target">
-                            <span className="run-method-tag">{run.method}</span>
-                            <span className="run-target-label" title={run.target_label}>
-                              {run.target_label}
+                        <Link
+                          to={`/app/runs/${encodeURIComponent(run.id)}`}
+                          className="recent-run-entry"
+                          aria-label={`View ${run.method} run for ${run.target_label}`}
+                        >
+                          <div className="recent-run-primary">
+                            <div className="recent-run-target">
+                              <span className="run-method-tag">{run.method}</span>
+                              <span className="run-target-label" title={run.target_label}>
+                                {run.target_label}
+                              </span>
+                            </div>
+                            <span className={`status-badge status-${run.status}`}>
+                              <span className="status-badge-symbol" aria-hidden="true">
+                                {getStatusSymbol(run.status)}
+                              </span>
+                              {run.status}
                             </span>
                           </div>
-                          <span className={`status-badge status-${run.status}`}>
-                            <span className="status-badge-symbol" aria-hidden="true">
-                              {getStatusSymbol(run.status)}
-                            </span>
-                            {run.status}
-                          </span>
-                        </div>
 
-                        <div className="recent-run-meta">
-                          <span>
-                            {run.completed_count}/{run.total_requests} reqs
-                          </span>
-                          <span>
-                            avg {formatLatency(run.avg_latency_ms)}
-                          </span>
-                          <span>
-                            p95 {formatLatency(run.p95_ms)}
-                          </span>
-                          <span>
-                            {formatDuration(run.duration_ms)}
-                          </span>
-                          <span className="recent-run-time">
-                            {formatTimestamp(run.created_at)}
-                          </span>
-                        </div>
+                          <div className="recent-run-meta">
+                            <span>{run.completed_count}/{run.total_requests} reqs</span>
+                            <span>avg {formatLatency(run.avg_latency_ms)}</span>
+                            <span>p95 {formatLatency(run.p95_ms)}</span>
+                            <span>{formatDuration(run.duration_ms)}</span>
+                            <span className="recent-run-time">
+                              {formatTimestamp(run.created_at)}
+                            </span>
+                          </div>
+                          <span className="recent-run-arrow" aria-hidden="true">→</span>
+                        </Link>
                       </li>
                     ))}
                   </ul>
