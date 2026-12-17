@@ -203,6 +203,74 @@ class TestRunManager(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(run["finished_at"])
         self.assertIsNotNone(run["duration_ms"])
 
+    async def test_cancel_run_before_executor_starts(self):
+
+        manager = RunManager()
+        config = RunConfig(
+            target_url="http://127.0.0.1:9000/api/test",
+            total_requests=5,
+            concurrency=1,
+            timeout_seconds=5,
+            authorized_target=True,
+        )
+
+        async def mock_execution(cfg):
+            await asyncio.Event().wait()
+
+        with patch(
+            "app.services.run_manager.execute_workload",
+            new=mock_execution,
+        ):
+            run_id = await manager.start_run(config)
+            cancelled = await manager.cancel_run(run_id)
+
+        self.assertTrue(cancelled)
+        self.assertIsNone(manager.active_run_id)
+        self.assertNotIn(run_id, manager._tasks)
+
+        with get_connection() as conn:
+            run = conn.execute(
+                "SELECT status, finished_at, duration_ms FROM runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+
+        self.assertEqual(run["status"], "cancelled")
+        self.assertIsNotNone(run["finished_at"])
+        self.assertIsNotNone(run["duration_ms"])
+
+    async def test_shutdown_before_executor_starts_marks_cancelled(self):
+
+        manager = RunManager()
+        config = RunConfig(
+            target_url="http://127.0.0.1:9000/api/test",
+            total_requests=5,
+            concurrency=1,
+            timeout_seconds=5,
+            authorized_target=True,
+        )
+
+        async def mock_execution(cfg):
+            await asyncio.Event().wait()
+
+        with patch(
+            "app.services.run_manager.execute_workload",
+            new=mock_execution,
+        ):
+            run_id = await manager.start_run(config)
+            await manager.shutdown()
+
+        self.assertIsNone(manager.active_run_id)
+        self.assertNotIn(run_id, manager._tasks)
+
+        with get_connection() as conn:
+            run = conn.execute(
+                "SELECT status, finished_at FROM runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+
+        self.assertEqual(run["status"], "cancelled")
+        self.assertIsNotNone(run["finished_at"])
+
     
     async def test_shutdown_cancels_active_run(self):
 

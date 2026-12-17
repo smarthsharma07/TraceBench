@@ -105,11 +105,13 @@
 .footer-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+}
 
-  font-size: 0.85rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+.footer-brand__logo {
+  display: block;
+  width: 168px;
+  height: auto;
+  object-fit: contain;
 }
 
 .footer-caption,

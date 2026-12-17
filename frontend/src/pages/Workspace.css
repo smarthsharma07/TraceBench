@@ -31,15 +31,12 @@
   letter-spacing: 1.5px;
 }
 
-.brand-icon {
+.workspace-brand__mark {
+  display: block;
   width: 33px;
   height: 33px;
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  border-radius: 9px;
-  font-size: 15px;
-  letter-spacing: -1px;
+  flex: 0 0 auto;
+  object-fit: contain;
 }
 
 .sidebar-label {
@@ -852,6 +849,34 @@
   font-size: 9px;
   letter-spacing: 0.8px;
   text-transform: uppercase;
+}
+
+.cancel-run-button {
+  padding: 6px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 4px;
+  background: transparent;
+  color: #ccc;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.cancel-run-button:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+
+.cancel-run-button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.62);
+  outline-offset: 2px;
+}
+
+.cancel-run-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
 }
 
 .run-poll-error {

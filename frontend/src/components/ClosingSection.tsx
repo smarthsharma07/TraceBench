@@ -1,5 +1,6 @@
 
 import "./ClosingSection.css";
+import horizontalLogo from "../assets/art_full.png";
 
 function ClosingSection() {
   return (
@@ -34,8 +35,7 @@ function ClosingSection() {
       <div className="footer-bottom">
 
         <div className="footer-brand">
-          <span className="brand-icon">T.</span>
-          <span>TRACEBENCH</span>
+          <img className="footer-brand__logo" src={horizontalLogo} alt="TraceBench" />
         </div>
 
         <span className="footer-caption">

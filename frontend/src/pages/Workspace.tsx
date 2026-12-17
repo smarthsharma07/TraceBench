@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import squareLogo from "../assets/art_square.png";
 import "./Workspace.css";
 
 type HttpMethod =
@@ -25,6 +26,11 @@ interface RunConfigPayload {
 interface RunCreateResponse {
   id: string;
   status: "running";
+}
+
+interface RunCancelResponse {
+  id: string;
+  status: "cancelled";
 }
 
 interface RunResponse {
@@ -118,6 +124,18 @@ function isRunCreateResponse(value: unknown): value is RunCreateResponse {
     record.id.trim().length > 0 &&
     record.status === "running"
   );
+}
+
+function isRunCancelResponse(
+  value: unknown,
+  expectedRunId: string
+): value is RunCancelResponse {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  const record = value as Record<string, unknown>;
+  return record.id === expectedRunId && record.status === "cancelled";
 }
 
 function isRunResponse(value: unknown): value is RunResponse {
@@ -399,11 +417,18 @@ function Workspace() {
   >("checking");
 
   const [monitoredRunId, setMonitoredRunId] = useState<string | null>(null);
-  const [monitoredInitialStatus, setMonitoredInitialStatus] = useState<
-    "running" | null
-  >(null);
+  const [monitoredInitialStatus, setMonitoredInitialStatus] =
+    useState<RunStatus | null>(null);
   const [monitoredRun, setMonitoredRun] = useState<RunResponse | null>(null);
   const [pollError, setPollError] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isCancellingRun, setIsCancellingRun] = useState(false);
+
+  const activeRunStatus: RunStatus | null =
+    monitoredRun?.status ?? monitoredInitialStatus;
+
+  const isRunActive =
+    activeRunStatus !== null && ACTIVE_RUN_STATUSES.has(activeRunStatus);
 
   const fetchRuns = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -472,7 +497,7 @@ function Workspace() {
   }, [fetchRuns]);
 
   useEffect(() => {
-    if (!monitoredRunId) {
+    if (!monitoredRunId || !isRunActive) {
       return;
     }
 
@@ -537,6 +562,7 @@ function Workspace() {
         setBackendStatus("connected");
 
         if (TERMINAL_RUN_STATUSES.has(responseData.status)) {
+          setCancelError(null);
           stopPolling();
           void fetchRuns();
         }
@@ -574,15 +600,9 @@ function Workspace() {
       }
       inFlightController?.abort();
     };
-  }, [monitoredRunId, fetchRuns]);
+  }, [monitoredRunId, fetchRuns, isRunActive]);
 
   const metrics = useMemo(() => computeDashboardMetrics(runs), [runs]);
-
-  const activeRunStatus: RunStatus | null =
-    monitoredRun?.status ?? monitoredInitialStatus;
-
-  const isRunActive =
-    activeRunStatus !== null && ACTIVE_RUN_STATUSES.has(activeRunStatus);
 
   const isPolling = monitoredRunId !== null && isRunActive;
 
@@ -591,6 +611,60 @@ function Workspace() {
     setRunsError(null);
     setBackendStatus("checking");
     void fetchRuns();
+  };
+
+  const handleCancelRun = async () => {
+    if (!monitoredRunId || !isRunActive || isCancellingRun) {
+      return;
+    }
+
+    const runId = monitoredRunId;
+    setCancelError(null);
+    setIsCancellingRun(true);
+
+    try {
+      const response = await fetch(
+        `/api/v1/runs/${encodeURIComponent(runId)}/cancel`,
+        { method: "POST" }
+      );
+
+      let responseData: unknown = null;
+      try {
+        responseData = await response.json();
+      } catch {
+        responseData = null;
+      }
+
+      if (!response.ok) {
+        setCancelError(
+          extractErrorMessage(
+            responseData,
+            `Unable to cancel run (status ${response.status}).`
+          )
+        );
+        return;
+      }
+
+      if (!isRunCancelResponse(responseData, runId)) {
+        setCancelError("Received an invalid cancellation response from the server.");
+        return;
+      }
+
+      setMonitoredInitialStatus(responseData.status);
+      setMonitoredRun((current) =>
+        current?.id === runId
+          ? { ...current, status: responseData.status }
+          : current
+      );
+      setPollError(null);
+      void fetchRuns();
+    } catch {
+      setCancelError(
+        "Unable to reach the backend while cancelling this run. Try again."
+      );
+    } finally {
+      setIsCancellingRun(false);
+    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -649,6 +723,7 @@ function Workspace() {
       }
 
       setPollError(null);
+      setCancelError(null);
       setMonitoredRun(null);
       setMonitoredInitialStatus(responseData.status);
       setMonitoredRunId(responseData.id);
@@ -668,7 +743,7 @@ function Workspace() {
       {/* Sidebar */}
       <aside className="workspace-sidebar">
         <Link to="/" className="workspace-brand">
-          <span className="brand-icon">T.</span>
+        <img className="workspace-brand__mark" src={squareLogo} alt="" />
           <span>TRACEBENCH</span>
         </Link>
 
@@ -1061,6 +1136,16 @@ function Workspace() {
                     {isPolling && isRunActive && (
                       <span className="polling-note">polling</span>
                     )}
+                    {isRunActive && (
+                      <button
+                        type="button"
+                        className="cancel-run-button"
+                        onClick={() => void handleCancelRun()}
+                        disabled={isCancellingRun}
+                      >
+                        {isCancellingRun ? "Cancelling…" : "Cancel run"}
+                      </button>
+                    )}
                   </div>
 
                   {monitoredRun && (
@@ -1087,6 +1172,11 @@ function Workspace() {
                   {pollError && (
                     <p className="run-poll-error" role="alert">
                       {pollError}
+                    </p>
+                  )}
+                  {cancelError && (
+                    <p className="run-poll-error" role="alert">
+                      {cancelError}
                     </p>
                   )}
                 </div>

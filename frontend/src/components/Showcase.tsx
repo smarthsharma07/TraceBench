@@ -150,7 +150,7 @@ function Showcase() {
           <p>
             Keep a record of your test runs,
             revisit previous measurements and
-            compare performance across experiments.
+            track API performance over time.
           </p>
         </div>
 

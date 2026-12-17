@@ -15,6 +15,7 @@ from app.db.run_repository import (
     complete_run,
     mark_run_failed,
     mark_run_cancelled,
+    get_run,
 )
 
 
@@ -31,6 +32,7 @@ class RunManager:
 
         # Maps run IDs to their asyncio tasks.
         self._tasks: dict[str, asyncio.Task] = {}
+        self._run_started_at: dict[str, float] = {}
 
         # Only one active run is allowed initially.
         self._active_run_id: str | None = None
@@ -83,6 +85,8 @@ class RunManager:
                 mark_run_started,
                 run_id,
             )
+
+            self._run_started_at[run_id] = time.perf_counter()
 
             # Schedule the actual execution.
             task = asyncio.create_task(
@@ -183,11 +187,21 @@ class RunManager:
             async with self._lock:
 
                 self._tasks.pop(run_id, None)
+                self._run_started_at.pop(run_id, None)
 
                 self._finalizing.discard(run_id)
 
                 if self._active_run_id == run_id:
                     self._active_run_id = None
+
+    async def _mark_cancelled_if_still_running(self, run_id: str) -> None:
+        run = await asyncio.to_thread(get_run, run_id)
+        if run is None or run["status"] != "running":
+            return
+
+        started_at = self._run_started_at.get(run_id, time.perf_counter())
+        duration_ms = max(0.0, (time.perf_counter() - started_at) * 1000)
+        await asyncio.to_thread(mark_run_cancelled, run_id, duration_ms)
 
     
     async def cancel_run(self, run_id: str) -> bool:
@@ -221,6 +235,17 @@ class RunManager:
 
         except asyncio.CancelledError:
             pass
+
+        if task.cancelled():
+            try:
+                await self._mark_cancelled_if_still_running(run_id)
+            finally:
+                async with self._lock:
+                    if self._tasks.get(run_id) is task:
+                        self._tasks.pop(run_id, None)
+                    self._run_started_at.pop(run_id, None)
+                    if self._active_run_id == run_id:
+                        self._active_run_id = None
 
         return task.cancelled()
 
@@ -261,6 +286,10 @@ class RunManager:
                 return_exceptions=True,
             )
 
+        for run_id, task in pending_tasks:
+            if task.cancelled():
+                await self._mark_cancelled_if_still_running(run_id)
+
         # Ensure the in-memory registry is clean.
         async with self._lock:
 
@@ -268,6 +297,7 @@ class RunManager:
 
                 if task.done():
                     self._tasks.pop(run_id, None)
+                    self._run_started_at.pop(run_id, None)
 
                     if self._active_run_id == run_id:
                         self._active_run_id = None
