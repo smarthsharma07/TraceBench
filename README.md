@@ -1,5 +1,7 @@
 # TraceBench
 
+> **Live Demo:** [https://tracebench.onrender.com](https://tracebench.onrender.com)
+
 TraceBench is an authenticated API performance laboratory for running controlled HTTP experiments against local services and allowlisted external APIs. It records request-level timings, persists per-user run summaries and samples in SQLite, and presents latency, throughput, and error analytics in a React dashboard.
 
 ---
