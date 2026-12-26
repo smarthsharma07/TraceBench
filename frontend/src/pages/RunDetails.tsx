@@ -48,6 +48,14 @@ interface RunDetailsResponse {
   error_rate: number | null;
 }
 
+const ERROR_TYPE_LABELS: Record<string, string> = {
+  ResponseTooLargeError: "Response exceeded 10 MB safety limit",
+  ConnectError: "Connection or TLS handshake failed",
+  ConnectTimeout: "TCP/TLS connection timed out",
+  ReadTimeout: "Target response timed out",
+  RemoteProtocolError: "Malformed HTTP response from target",
+};
+
 interface RequestSample {
   sequence_number: number;
   started_offset_ms: number;
@@ -945,7 +953,13 @@ function RunDetails() {
                         <td>{formatNumber(sample.latency_ms)} ms</td>
                         <td>{sample.status_code ?? "—"}</td>
                         <td><span className={`sample-outcome sample-outcome-${sample.outcome}`}>{formatOutcome(sample.outcome)}</span></td>
-                        <td>{sample.error_type ?? "—"}</td>
+                        <td title={sample.error_type ? ERROR_TYPE_LABELS[sample.error_type] ?? sample.error_type : undefined}>
+                          {sample.error_type
+                            ? ERROR_TYPE_LABELS[sample.error_type]
+                              ? `${sample.error_type} (${ERROR_TYPE_LABELS[sample.error_type]})`
+                              : sample.error_type
+                            : "—"}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

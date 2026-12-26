@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { useAuth } from "../App";
 import squareLogo from "../assets/art_square.png";
 import "./Workspace.css";
 
@@ -93,7 +105,6 @@ const TERMINAL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set([
   "cancelled",
 ]);
 
-const ALLOWED_LOCALHOST_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 const POLL_INTERVAL_MS = 1000;
 const RUN_HISTORY_LIMIT = 100;
 
@@ -328,10 +339,10 @@ function validateRunConfig(inputs: {
   }
 
   const normalizedHost = parsedUrl.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (!normalizedHost || !ALLOWED_LOCALHOST_HOSTS.has(normalizedHost)) {
+  if (!normalizedHost) {
     return {
       ok: false,
-      error: "Development mode only permits localhost targets (localhost, 127.0.0.1, ::1).",
+      error: "Target URL must include a valid host.",
     };
   }
 
@@ -400,6 +411,9 @@ function validateRunConfig(inputs: {
 }
 
 function Workspace() {
+  const { user, logout, refreshAuth } = useAuth();
+  const [allowExternalMode, setAllowExternalMode] = useState(true);
+  const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [targetUrl, setTargetUrl] = useState("");
   const [method, setMethod] = useState<HttpMethod>("GET");
   const [totalRequests, setTotalRequests] = useState(100);
@@ -689,6 +703,18 @@ function Workspace() {
       return;
     }
 
+    if (!allowExternalMode) {
+      const host = new URL(validation.payload.target_url).hostname
+        .replace(/^\[|\]$/g, "")
+        .toLowerCase();
+      if (!["127.0.0.1", "localhost", "::1"].includes(host)) {
+        setErrorMessage(
+          "Local-only mode is active. Switch the topbar slider to LOCAL + EXTERNAL to run external targets."
+        );
+        return;
+      }
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -708,6 +734,15 @@ function Workspace() {
       }
 
       if (!response.ok) {
+        if (response.status === 401) {
+          setErrorMessage("Session expired — please sign in again.");
+          void refreshAuth();
+          return;
+        }
+        if (response.status === 429) {
+          setErrorMessage("Daily request quota reached. Please try again tomorrow.");
+          return;
+        }
         setErrorMessage(
           extractErrorMessage(
             responseData,
@@ -728,6 +763,7 @@ function Workspace() {
       setMonitoredInitialStatus(responseData.status);
       setMonitoredRunId(responseData.id);
       setBackendStatus("connected");
+      void refreshAuth();
       void fetchRuns();
     } catch {
       setErrorMessage(
@@ -737,6 +773,22 @@ function Workspace() {
       setIsSubmitting(false);
     }
   };
+
+  const chartData = useMemo(() => {
+    return runs
+      .filter((r) => r.status === "completed")
+      .slice(0, 12)
+      .reverse()
+      .map((r, idx) => ({
+        label: `#${idx + 1}`,
+        target: r.target_label.replace(/^https?:\/\//, ""),
+        p50: r.p50_ms != null ? Number(r.p50_ms.toFixed(1)) : 0,
+        p95: r.p95_ms != null ? Number(r.p95_ms.toFixed(1)) : 0,
+        avg: r.avg_latency_ms != null ? Number(r.avg_latency_ms.toFixed(1)) : 0,
+        throughput: r.throughput_rps != null ? Number(r.throughput_rps.toFixed(1)) : 0,
+        errorRate: r.error_rate != null ? Number((r.error_rate * 100).toFixed(1)) : 0,
+      }));
+  }, [runs]);
 
   return (
     <div className="workspace-shell">
@@ -784,11 +836,53 @@ function Workspace() {
             <strong>Overview</strong>
           </div>
 
-          <div className="topbar-right">
-            <span className="local-badge">
+          <div className="topbar-right" style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+            {user?.daily_request_quota != null && (
+              <span className="local-badge" title="Requests used in the last 24 hours">
+                {(user.daily_requests_used ?? 0).toLocaleString()} / {user.daily_request_quota.toLocaleString()} REQS
+              </span>
+            )}
+            <button
+              type="button"
+              className="mode-toggle"
+              onClick={() => setAllowExternalMode((prev) => !prev)}
+              aria-pressed={allowExternalMode}
+              title="Toggle between Local Only and Local + External targets"
+            >
               <span className="status-indicator" />
-              LOCAL MODE
-            </span>
+              <span className={`mode-toggle-track ${allowExternalMode ? "is-external" : ""}`}>
+                <span className="mode-toggle-thumb" />
+              </span>
+              <span>{allowExternalMode ? "LOCAL + EXTERNAL" : "LOCAL ONLY"}</span>
+            </button>
+            {user?.auth_enabled !== false && user && (
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontSize: "0.82rem" }}>
+                {user.picture && (
+                  <img
+                    src={user.picture}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    style={{ width: 22, height: 22, borderRadius: "50%" }}
+                  />
+                )}
+                <span style={{ opacity: 0.85 }}>{user.name || user.email}</span>
+                <button
+                  type="button"
+                  onClick={() => void logout()}
+                  style={{
+                    background: "transparent",
+                    border: "1px solid rgba(255,255,255,0.2)",
+                    borderRadius: "6px",
+                    padding: "0.2rem 0.55rem",
+                    color: "inherit",
+                    cursor: "pointer",
+                    fontSize: "0.75rem",
+                  }}
+                >
+                  Sign out
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
@@ -846,6 +940,76 @@ function Workspace() {
               <span className="metric-note">Latest completed run</span>
             </div>
           </section>
+
+          {chartData.length > 0 && (
+            <section
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))",
+                gap: "1.25rem",
+                marginBottom: "1.5rem",
+              }}
+            >
+              <div className="workspace-panel" style={{ padding: "1.25rem" }}>
+                <div className="panel-heading" style={{ marginBottom: "0.75rem" }}>
+                  <div>
+                    <span className="section-eyebrow">CROSS-RUN TREND</span>
+                    <h2 style={{ fontSize: "1.05rem" }}>Latency (ms)</h2>
+                  </div>
+                  <span className="panel-count">P95 / P50 / AVG</span>
+                </div>
+                <div style={{ width: "100%", height: 210 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={chartData}>
+                      <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                      <XAxis dataKey="label" stroke="#7a7a7a" fontSize={11} />
+                      <YAxis stroke="#7a7a7a" fontSize={11} />
+                      <Tooltip
+                        contentStyle={{
+                          background: "#0f1117",
+                          border: "1px solid rgba(255,255,255,0.14)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Line type="monotone" dataKey="p95" name="P95 (ms)" stroke="#ffffff" strokeWidth={2} dot={{ r: 2.5 }} />
+                      <Line type="monotone" dataKey="p50" name="P50 (ms)" stroke="#a3a3a3" strokeWidth={1.5} dot={false} />
+                      <Line type="monotone" dataKey="avg" name="Avg (ms)" stroke="#666666" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="workspace-panel" style={{ padding: "1.25rem" }}>
+                <div className="panel-heading" style={{ marginBottom: "0.75rem" }}>
+                  <div>
+                    <span className="section-eyebrow">CAPACITY & STABILITY</span>
+                    <h2 style={{ fontSize: "1.05rem" }}>Throughput (req/s) & Errors (%)</h2>
+                  </div>
+                  <span className="panel-count">LAST {chartData.length} RUNS</span>
+                </div>
+                <div style={{ width: "100%", height: 210 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData}>
+                      <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                      <XAxis dataKey="label" stroke="#7a7a7a" fontSize={11} />
+                      <YAxis stroke="#7a7a7a" fontSize={11} />
+                      <Tooltip
+                        contentStyle={{
+                          background: "#0f1117",
+                          border: "1px solid rgba(255,255,255,0.14)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Bar dataKey="throughput" name="Throughput (req/s)" fill="#e5e5e5" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="errorRate" name="Error Rate (%)" fill="#525252" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* Dashboard panels */}
           <div className="dashboard-grid">
@@ -954,7 +1118,7 @@ function Workspace() {
 
               <div className="environment-item">
                 <span>Execution mode</span>
-                <strong>Local</strong>
+                <strong>{allowExternalMode ? "Local + External" : "Local only"}</strong>
               </div>
 
               <div className="environment-item">
@@ -1010,12 +1174,43 @@ function Workspace() {
                   type="url"
                   value={targetUrl}
                   onChange={(e) => setTargetUrl(e.target.value)}
-                  placeholder="http://127.0.0.1:9000/api/test"
+                  placeholder="https://httpbin.org/get"
                   required
                 />
                 <span className="field-hint">
-                  Development mode permits localhost targets only (localhost, 127.0.0.1, ::1).
+                  Enter an HTTP or HTTPS target URL (private/internal network IPs are blocked).
                 </span>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.4rem", marginTop: "0.4rem" }}>
+                  <span style={{ fontSize: "0.72rem", opacity: 0.65 }}>Try:</span>
+                  {[
+                    { label: "httpbin.org", url: "https://httpbin.org/get", external: true },
+                    { label: "JSONPlaceholder", url: "https://jsonplaceholder.typicode.com/posts/1", external: true },
+                    { label: "Local dev target", url: "http://127.0.0.1:9000/api/test", external: false },
+                  ].map((preset) => {
+                    const isBlocked = preset.external && !allowExternalMode;
+                    return (
+                      <button
+                        key={preset.url}
+                        type="button"
+                        disabled={isBlocked}
+                        title={isBlocked ? "Switch to LOCAL + EXTERNAL to try external APIs" : undefined}
+                        onClick={() => setTargetUrl(preset.url)}
+                        style={{
+                          background: "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "4px",
+                          padding: "0.15rem 0.5rem",
+                          fontSize: "0.72rem",
+                          color: "inherit",
+                          opacity: isBlocked ? 0.35 : 1,
+                          cursor: isBlocked ? "not-allowed" : "pointer",
+                        }}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="form-field">
@@ -1113,8 +1308,51 @@ function Workspace() {
               </div>
 
               {errorMessage && (
-                <p className="form-message form-message-error" role="alert">
-                  {errorMessage}
+                <div className="form-message form-message-error" role="alert" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+                  <span>{errorMessage}</span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setReportNotice(null);
+                      try {
+                        const res = await fetch("/api/v1/reports", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          credentials: "include",
+                          body: JSON.stringify({
+                            run_id: monitoredRunId ?? undefined,
+                            message: errorMessage,
+                            context: "Workspace form submission",
+                          }),
+                        });
+                        if (res.ok) {
+                          const data = await res.json();
+                          if (data.mailto_url) {
+                            window.open(data.mailto_url, "_blank", "noopener,noreferrer");
+                          }
+                          setReportNotice(`Report ${data.report_id.slice(0, 8)} prepared for ${data.recipient}.`);
+                        }
+                      } catch {
+                        setReportNotice("Unable to submit report right now.");
+                      }
+                    }}
+                    style={{
+                      background: "transparent",
+                      border: "1px solid currentColor",
+                      borderRadius: "4px",
+                      padding: "0.2rem 0.55rem",
+                      fontSize: "0.75rem",
+                      color: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Report issue
+                  </button>
+                </div>
+              )}
+              {reportNotice && (
+                <p className="field-hint" style={{ marginTop: "0.4rem" }}>
+                  {reportNotice}
                 </p>
               )}
 

@@ -1,7 +1,8 @@
-import { lazy, Suspense } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import './App.css';
 import Showcase from "./components/Showcase";
 import ClosingSection from "./components/ClosingSection";
+import Lightfall from "./components/Lightfall";
 import { Link, Route, Routes } from "react-router-dom";
 import Workspace from "./pages/Workspace";
 import horizontalLogo from "./assets/art_full.png";
@@ -14,17 +15,81 @@ const PREVIEW_ACTIVITY_BARS = [
 const RunDetails = lazy(() => import("./pages/RunDetails"));
 
 function LandingPage() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((res) => {
+        if (active && res.ok) setIsAuthenticated(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <>
-      <main className="landing">
+      <div
+        style={{
+          position: "fixed",
+          inset: 0,
+          width: "100%",
+          height: "100vh",
+          zIndex: 0,
+          pointerEvents: "none",
+        }}
+      >
+        <Lightfall
+          colors={["#ffffff"]}
+          backgroundColor="#94a3b8"
+          speed={0.3}
+          streakCount={2}
+          streakWidth={0.8}
+          twinkle={0.3}
+          backgroundGlow={0.1}
+          headGlow={0.3}
+          bloom={0.35}
+          mouseInteraction
+          holdToWarp
+          intro
+          streakLength={1}
+          density={0.6}
+          glow={1}
+          depth={1.4}
+          zoom={3}
+          mouseStrength={0.4}
+          mouseRadius={0.45}
+          lens={0.5}
+          fade={0}
+          lightMode={false}
+        />
+      </div>
+      <main className="landing" style={{ position: "relative", zIndex: 1 }}>
+        <div>
         <nav className="navbar">
           <div className="brand">
             <img className="brand-logo" src={horizontalLogo} alt="TraceBench" />
           </div>
 
-          <span className="nav-label">
-            API PERFORMANCE LABORATORY
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "1.5rem" }}>
+            <a
+              href="#features"
+              style={{ color: "inherit", textDecoration: "none", fontSize: "0.82rem", opacity: 0.75 }}
+            >
+              Features
+            </a>
+            <a
+              href="#security"
+              style={{ color: "inherit", textDecoration: "none", fontSize: "0.82rem", opacity: 0.75 }}
+            >
+              Security
+            </a>
+            <span className="nav-label">
+              API PERFORMANCE LABORATORY
+            </span>
+          </div>
         </nav>
 
         <section className="hero">
@@ -45,7 +110,7 @@ function LandingPage() {
             </p>
 
             <Link to="/app" className="launch-button">
-              Explore TraceBench <span>↗</span>
+              {isAuthenticated ? "Open Workspace" : "Explore TraceBench"} <span>↗</span>
             </Link>
           </div>
 
@@ -58,9 +123,6 @@ function LandingPage() {
                 <span>TRACEBENCH / ANALYTICS</span>
                 <span className="hero-dashboard__preview">STATIC PREVIEW</span>
               </div>
-              <p className="hero-dashboard__disclaimer">
-                Illustrative data · not a live experiment
-              </p>
 
               <div className="hero-dashboard__heading">
                 <div>
@@ -137,15 +199,137 @@ function LandingPage() {
               <strong>2.4k <small>req/s</small></strong>
               <span className="hero-metric__caption">REQUEST RATE</span>
             </div>
+            <p
+              style={{
+                marginTop: "0.9rem",
+                fontSize: "0.88rem",
+                opacity: 0.72,
+                textAlign: "center",
+              }}
+            >
+              Illustrative data · not a live experiment
+            </p>
           </aside>
         </section>
+        </div>
       </main>
-      <Showcase />
-      <ClosingSection />
+      <div style={{ position: "relative", zIndex: 1 }}>
+        <Showcase />
+        <ClosingSection />
+      </div>
     </>
   );
 }
 
+
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name?: string | null;
+  picture?: string | null;
+  auth_enabled?: boolean;
+  daily_requests_used?: number;
+  daily_request_quota?: number;
+}
+
+interface AuthContextValue {
+  user: AuthUser | null;
+  logout: () => Promise<void>;
+  refreshAuth: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue>({
+  user: null,
+  logout: async () => {},
+  refreshAuth: async () => {},
+});
+
+export function useAuth() {
+  return useContext(AuthContext);
+}
+
+function AuthGuard({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  const refreshAuth = async () => {
+    try {
+      const res = await fetch("/api/auth/me", { credentials: "include" });
+      setUser(res.ok ? await res.json() : null);
+    } catch {
+      setUser(null);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshAuth();
+  }, []);
+
+  if (checking) {
+    return <div className="route-loading">Checking session…</div>;
+  }
+
+  if (!user) {
+    return (
+      <main
+        className="landing"
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: "1.5rem",
+        }}
+      >
+        <div
+          style={{
+            textAlign: "center",
+            maxWidth: 440,
+            width: "100%",
+            padding: "2.5rem 2rem",
+            borderRadius: "16px",
+            background: "rgba(18, 22, 31, 0.85)",
+            border: "1px solid rgba(255, 255, 255, 0.1)",
+            boxShadow: "0 20px 50px rgba(0, 0, 0, 0.45)",
+          }}
+        >
+          <img
+            src={horizontalLogo}
+            alt="TraceBench"
+            style={{ height: 32, marginBottom: "1.5rem" }}
+          />
+          <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.4rem" }}>
+            Sign in to TraceBench
+          </h2>
+          <p style={{ opacity: 0.75, margin: "0 0 1.75rem", fontSize: "0.95rem", lineHeight: 1.5 }}>
+            Authenticate with Google to benchmark external or local APIs in your
+            isolated workspace.
+          </p>
+          <a
+            href="/api/auth/login"
+            className="launch-button"
+            style={{ width: "100%", justifyContent: "center" }}
+          >
+            Sign in with Google <span>↗</span>
+          </a>
+        </div>
+      </main>
+    );
+  }
+
+  const logout = async () => {
+    await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, logout, refreshAuth }}>
+      {children}
+    </AuthContext.Provider>
+  );
+}
 
 
 function App() {
@@ -153,13 +337,22 @@ function App() {
     <Routes>
       <Route path="/" element={<LandingPage />} />
 
-      <Route path="/app" element={<Workspace />} />
+      <Route
+        path="/app"
+        element={
+          <AuthGuard>
+            <Workspace />
+          </AuthGuard>
+        }
+      />
       <Route
         path="/app/runs/:runId"
         element={
-          <Suspense fallback={<div className="route-loading">Loading run analysis…</div>}>
-            <RunDetails />
-          </Suspense>
+          <AuthGuard>
+            <Suspense fallback={<div className="route-loading">Loading run analysis…</div>}>
+              <RunDetails />
+            </Suspense>
+          </AuthGuard>
         }
       />
     </Routes>

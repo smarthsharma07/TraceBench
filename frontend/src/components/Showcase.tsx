@@ -47,12 +47,12 @@ function Showcase() {
 
           <div className="preview-field">
             <label>TARGET ENDPOINT</label>
-            <div>http://localhost:9000/api/test</div>
+            <div>https://httpbin.org/get</div>
           </div>
 
           <div className="preview-stats">
             <div>
-              <strong>1,000</strong>
+              <strong>100</strong>
               <span>REQUESTS</span>
             </div>
 
@@ -182,6 +182,54 @@ function Showcase() {
         </div>
 
       </article>
+
+      {/* Security by Design */}
+      <div
+        id="security"
+        style={{
+          marginTop: "5rem",
+          paddingTop: "4rem",
+          borderTop: "1px solid rgba(255, 255, 255, 0.08)",
+        }}
+      >
+        <div className="showcase-intro" style={{ marginBottom: "2.5rem" }}>
+          <span className="eyebrow">SECURITY BY DESIGN</span>
+          <h2>
+            Hardened for
+            <br />
+            external APIs.
+          </h2>
+          <p>
+            Built-in safeguards protect user identity, internal networks, and target services.
+          </p>
+        </div>
+
+        <div className="security-grid">
+          {[
+            [
+              "GOOGLE OIDC + PKCE",
+              "Passwordless authentication with HttpOnly cookies and server-side session revocation.",
+            ],
+            [
+              "SSRF & DNS PINNING",
+              "Blocks private, metadata, .gov/.mil, and financial targets while pinning validated IPs.",
+            ],
+            [
+              "ENCRYPTED PII AT REST",
+              "User identities and issue reports are encrypted with Fernet (AES) and blind-indexed.",
+            ],
+            [
+              "ANTI-DDOS GUARDRAILS",
+              "Enforces external request/concurrency caps, payload byte limits, and daily user quotas.",
+            ],
+          ].map(([title, desc]) => (
+            <div key={title} className="security-card">
+              <span className="security-card__eyebrow">{title}</span>
+              <p className="security-card__desc">{desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
 
     </section>
   );

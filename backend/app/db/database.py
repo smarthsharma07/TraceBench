@@ -81,4 +81,12 @@ def initialize_database() -> None:
 
         connection.executescript(schema)
 
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(runs)").fetchall()
+        }
+        if "user_id" not in columns:
+            connection.execute("ALTER TABLE runs ADD COLUMN user_id TEXT REFERENCES users(id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_runs_user_id ON runs(user_id)")
+
     logger.info("Database initialized at: %s", db_path)

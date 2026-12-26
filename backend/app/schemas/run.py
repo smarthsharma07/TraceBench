@@ -1,4 +1,5 @@
 
+import json
 from enum import Enum
 from typing import Any, Literal
 
@@ -10,6 +11,22 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from app.config import settings
+
+
+FORBIDDEN_REQUEST_HEADERS = {
+    "host",
+    "x-forwarded-host",
+    "x-host",
+    "x-original-url",
+    "x-rewrite-url",
+    "forwarded",
+    "proxy-authorization",
+    "connection",
+    "transfer-encoding",
+    "te",
+}
 
 
 class HttpMethod(str, Enum):
@@ -66,6 +83,36 @@ class RunConfig(BaseModel):
 
         return value
 
+    @field_validator("headers")
+    @classmethod
+    def validate_header_bytes(cls, value: dict[str, str]) -> dict[str, str]:
+        for key in value:
+            if key.strip().lower() in FORBIDDEN_REQUEST_HEADERS:
+                raise ValueError(
+                    f"Header '{key}' is not permitted because it can override routing or Host"
+                )
+        total_bytes = sum(
+            len(k.encode("utf-8")) + len(v.encode("utf-8"))
+            for k, v in value.items()
+        )
+        if total_bytes > settings.max_header_bytes:
+            raise ValueError(
+                f"Headers exceed maximum size of {settings.max_header_bytes} bytes"
+            )
+        return value
+
+    @field_validator("body")
+    @classmethod
+    def validate_body_bytes(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return value
+        encoded = json.dumps(value, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > settings.max_request_body_bytes:
+            raise ValueError(
+                f"Request body exceeds maximum size of {settings.max_request_body_bytes} bytes"
+            )
+        return value
+
     @model_validator(mode="after")
     def validate_concurrency(self):
 
@@ -73,6 +120,18 @@ class RunConfig(BaseModel):
             raise ValueError(
                 "Concurrency cannot exceed total requests"
             )
+
+        host = (self.target_url.host or "").lower().strip("[]")
+        is_loopback_literal = host in {"127.0.0.1", "localhost", "::1"}
+        if not is_loopback_literal:
+            if self.total_requests > settings.max_external_requests:
+                raise ValueError(
+                    f"External targets are limited to {settings.max_external_requests} requests per run"
+                )
+            if self.concurrency > settings.max_external_concurrency:
+                raise ValueError(
+                    f"External targets are limited to concurrency {settings.max_external_concurrency}"
+                )
 
         return self
 

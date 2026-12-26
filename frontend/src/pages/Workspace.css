@@ -104,7 +104,53 @@
   height: 7px;
   display: inline-block;
   border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
+}
+
+.mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.mode-toggle-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.mode-toggle-track.is-external {
+  background: #ffffff;
+  border-color: #ffffff;
+}
+
+.mode-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
   background: #a2a2a2;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.mode-toggle-track.is-external .mode-toggle-thumb {
+  transform: translateX(12px);
+  background: #0b0d12;
 }
 
 .sidebar-bottom p {

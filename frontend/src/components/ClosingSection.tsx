@@ -39,7 +39,7 @@ function ClosingSection() {
         </div>
 
         <span className="footer-caption">
-          API RELIABILITY & PERFORMANCE LABORATORY
+          © 2026 Smarth Sharma · API RELIABILITY &amp; PERFORMANCE LABORATORY
         </span>
 
         <a href="#top" className="back-to-top">

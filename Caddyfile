@@ -1,0 +1,17 @@
+# TraceBench Production TLS Reverse Proxy (Caddy)
+# Replace your-domain.com with your real domain pointing to this server.
+# Caddy automatically obtains and renews a free Let's Encrypt TLS certificate.
+
+your-domain.com {
+    # Proxy API and OAuth endpoints to FastAPI (bound to loopback only)
+    handle /api/* {
+        reverse_proxy 127.0.0.1:8000
+    }
+
+    # Serve built React frontend (from `cd frontend && npm run build`)
+    handle {
+        root * ./frontend/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

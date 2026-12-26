@@ -1,6 +1,44 @@
+CREATE TABLE IF NOT EXISTS users (
+
+    id TEXT PRIMARY KEY,
+
+    google_sub TEXT UNIQUE NOT NULL,
+
+    email TEXT NOT NULL,
+
+    name TEXT,
+
+    picture TEXT,
+
+    created_at TEXT NOT NULL
+
+);
+
+
+CREATE TABLE IF NOT EXISTS sessions (
+
+    id TEXT PRIMARY KEY,
+
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+
+    created_at TEXT NOT NULL,
+
+    expires_at TEXT NOT NULL,
+
+    revoked_at TEXT
+
+);
+
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id
+ON sessions(user_id);
+
+
 CREATE TABLE IF NOT EXISTS runs (
 
     id TEXT PRIMARY KEY,
+
+    user_id TEXT REFERENCES users(id),
 
     status TEXT NOT NULL DEFAULT 'queued'
         CHECK (
@@ -98,6 +136,23 @@ CREATE TABLE IF NOT EXISTS request_samples (
 
 CREATE INDEX IF NOT EXISTS idx_samples_run_id
 ON request_samples(run_id);
+
+
+CREATE TABLE IF NOT EXISTS error_reports (
+
+    id TEXT PRIMARY KEY,
+
+    user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+
+    run_id TEXT,
+
+    user_message TEXT NOT NULL,
+
+    safe_summary TEXT NOT NULL,
+
+    created_at TEXT NOT NULL
+
+);
 
 
 CREATE INDEX IF NOT EXISTS idx_runs_created_at

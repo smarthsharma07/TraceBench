@@ -8,7 +8,7 @@ from app.engine.models import RequestSample
 from app.engine.metrics import RunMetrics
 
 
-def create_run(config: RunConfig) -> str:
+def create_run(config: RunConfig, user_id: str | None = None) -> str:
     """
     Create a new run record in SQLite.
     Returns the generated run UUID.
@@ -36,6 +36,7 @@ def create_run(config: RunConfig) -> str:
             """
             INSERT INTO runs (
                 id,
+                user_id,
                 status,
                 target_label,
                 method,
@@ -44,10 +45,11 @@ def create_run(config: RunConfig) -> str:
                 timeout_seconds,
                 created_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 run_id,
+                user_id,
                 "queued",
                 target_label,
                 config.method.value,
@@ -263,21 +265,30 @@ def mark_run_cancelled(run_id: str, duration_ms: float) -> None:
                 "Run does not exist or is not running"
             )
 
-def get_run(run_id: str) -> dict | None:
+def get_run(run_id: str, user_id: str | None = None) -> dict | None:
     """
-    Retrieve a single run by its UUID.
+    Retrieve a single run by its UUID, optionally scoped to a user.
     """
 
     with get_connection() as connection:
-
-        row = connection.execute(
-            """
-            SELECT *
-            FROM runs
-            WHERE id = ?
-            """,
-            (run_id,),
-        ).fetchone()
+        if user_id is not None:
+            row = connection.execute(
+                """
+                SELECT *
+                FROM runs
+                WHERE id = ? AND user_id = ?
+                """,
+                (run_id, user_id),
+            ).fetchone()
+        else:
+            row = connection.execute(
+                """
+                SELECT *
+                FROM runs
+                WHERE id = ?
+                """,
+                (run_id,),
+            ).fetchone()
 
     return dict(row) if row is not None else None
 
@@ -285,6 +296,7 @@ def get_run(run_id: str) -> dict | None:
 def list_runs(
     limit: int = 20,
     offset: int = 0,
+    user_id: str | None = None,
 ) -> list[dict]:
     """
     Retrieve paginated run history.
@@ -298,19 +310,53 @@ def list_runs(
         raise ValueError("Offset cannot be negative")
 
     with get_connection() as connection:
-
-        rows = connection.execute(
-            """
-            SELECT *
-            FROM runs
-            ORDER BY created_at DESC, id DESC
-            LIMIT ?
-            OFFSET ?
-            """,
-            (limit, offset),
-        ).fetchall()
+        if user_id is not None:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM runs
+                WHERE user_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                OFFSET ?
+                """,
+                (user_id, limit, offset),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM runs
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?
+                OFFSET ?
+                """,
+                (limit, offset),
+            ).fetchall()
 
     return [dict(row) for row in rows]
+
+
+def get_user_daily_request_count(user_id: str) -> int:
+    """
+    Return the total number of requests scheduled by this user in the last 24 hours.
+    """
+    cutoff = datetime.fromtimestamp(
+        datetime.now(timezone.utc).timestamp() - 86400,
+        tz=timezone.utc,
+    ).isoformat()
+
+    with get_connection() as connection:
+        row = connection.execute(
+            """
+            SELECT COALESCE(SUM(total_requests), 0) AS total
+            FROM runs
+            WHERE user_id = ? AND created_at >= ?
+            """,
+            (user_id, cutoff),
+        ).fetchone()
+
+    return int(row["total"]) if row is not None else 0
 
 def get_run_samples(
     run_id: str,

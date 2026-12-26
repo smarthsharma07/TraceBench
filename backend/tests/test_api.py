@@ -163,6 +163,7 @@ class TestAPI(unittest.TestCase):
         invalid_payloads = [
             {"target_url": "http://127.0.0.1:9000/api", "authorized_target": False},
             {"target_url": "http://user:pass@127.0.0.1:9000/api", "authorized_target": True},
+            {"target_url": "http://user%40domain:pass%3Aword@127.0.0.1/api", "authorized_target": True},
             {
                 "target_url": "http://127.0.0.1:9000/api",
                 "total_requests": 2,
@@ -170,6 +171,10 @@ class TestAPI(unittest.TestCase):
                 "authorized_target": True,
             },
             {"target_url": "https://example.com/api", "authorized_target": True},
+            {"target_url": "http://", "authorized_target": True},
+            {"target_url": "http://[::1", "authorized_target": True},
+            {"target_url": "http://localhost.attacker.example/api", "authorized_target": True},
+            {"target_url": "http://169.254.169.254/latest/meta-data/", "authorized_target": True},
         ]
 
         with TestClient(app) as client:
@@ -215,10 +220,27 @@ class TestAPI(unittest.TestCase):
 
             with get_connection() as conn:
                 row = conn.execute(
-                    "SELECT target_label FROM runs WHERE id = ?",
+                    "SELECT * FROM runs WHERE id = ?",
                     (run_id,),
                 ).fetchone()
-            self.assertEqual(row["target_label"], "http://127.0.0.1:9000")
+                sample_rows = conn.execute(
+                    "SELECT * FROM request_samples WHERE run_id = ?",
+                    (run_id,),
+                ).fetchall()
+            self.assertEqual(
+                row["target_label"],
+                "http://127.0.0.1:9000",
+            )
+            persisted_text = repr(dict(row)) + repr(
+                [dict(sample) for sample in sample_rows]
+            )
+            for secret in (
+                "supersecret",
+                "secret-jwt",
+                "secret-api-key",
+                "secret-password",
+            ):
+                self.assertNotIn(secret, persisted_text)
 
 
 if __name__ == "__main__":

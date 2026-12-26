@@ -165,3 +165,14 @@
     transition: none;
   }
 }
+
+
+/* Glassmorphism revamp for ClosingSection */
+.closing-section .closing-cta {
+  background: linear-gradient(145deg, rgba(22, 25, 33, 0.55), rgba(10, 12, 16, 0.42));
+  backdrop-filter: blur(20px) saturate(120%);
+  -webkit-backdrop-filter: blur(20px) saturate(120%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}

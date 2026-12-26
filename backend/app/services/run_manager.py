@@ -46,7 +46,7 @@ class RunManager:
     def active_run_id(self) -> str | None:
         return self._active_run_id
 
-    async def start_run(self, config: RunConfig) -> str:
+    async def start_run(self, config: RunConfig, user_id: str | None = None) -> str:
         """
         Register a run and schedule its execution.
         Returns immediately after scheduling.
@@ -79,6 +79,7 @@ class RunManager:
             run_id = await asyncio.to_thread(
                 create_run,
                 config,
+                user_id,
             )
 
             await asyncio.to_thread(
@@ -160,15 +161,16 @@ class RunManager:
 
             raise
 
-        except Exception:
+        except Exception as exc:
 
             elapsed_ms = (
                 time.perf_counter() - execution_started_at
             ) * 1000
 
-            logger.exception(
-                "Run %s failed during execution",
+            logger.error(
+                "Run %s failed during execution (%s)",
                 run_id,
+                type(exc).__name__,
             )
 
             try:

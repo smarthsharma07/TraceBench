@@ -1,19 +1,20 @@
 # TraceBench
 
-TraceBench is a local-first API performance laboratory for running small, controlled HTTP experiments against services on your own machine. It records request-level timings, persists run summaries and samples in SQLite, and presents the results in a dashboard and per-run analytics page.
+TraceBench is an authenticated API performance laboratory for running controlled HTTP experiments against local services and allowlisted external APIs. It records request-level timings, persists per-user run summaries and samples in SQLite, and presents latency, throughput, and error analytics in a React dashboard.
 
-> **V1 target scope:** TraceBench only accepts `localhost`, `127.0.0.1`, and `::1` targets. External API testing is not supported. Keep the API bound to loopback; do not expose this development application to a network.
+---
 
 ## Features
 
-- Configure HTTP method, request count, concurrency, and per-request timeout.
-- Execute asynchronous workloads with a bounded worker pool.
-- Track run lifecycle, request outcomes, and cancellation.
-- Persist completed run metrics and request samples in SQLite.
-- Review run history, paginated request samples, and per-run charts:
-  latency timeline, latency distribution, outcome/status-code breakdown,
-  and request-start throughput.
-- Poll active run status from the workspace.
+- **Google OIDC + PKCE Authentication:** Passwordless sign-in via Google with `HttpOnly`, `SameSite=Lax` cookies backed by a revocable server-side `sessions` table.
+- **Multi-User Isolation & Quotas:** Runs, samples, and cancellation are scoped per authenticated user, with a configurable 24-hour request quota (`TRACEBENCH_USER_DAILY_REQUEST_QUOTA`).
+- **Local + Safe External Targets:** Supports loopback targets in local dev and public HTTP/HTTPS APIs (with a `LOCAL ONLY` ↔ `LOCAL + EXTERNAL` workspace toggle, plus optional `TRACEBENCH_ALLOWED_DOMAINS` allowlist).
+- **SSRF & DNS-Rebinding Protection:** Rejects private, link-local, cloud-metadata, `.gov`/`.mil`, banking/financial, IP-tracker/shortener, and password-reset URLs; pins TCP connections to validated IPs while preserving `Host` and TLS SNI.
+- **Anti-DDoS & Payload Bounds:** Caps external runs (`100` requests, concurrency `10`), inbound headers (`16 KB`), JSON bodies (`1 MB`), and streamed responses (`10 MB`).
+- **Field-Level Encryption & Safe Reporting:** Encrypts user PII and issue reports in SQLite using Fernet (AES-128-CBC + HMAC-SHA256) with an HMAC blind index for `google_sub`, redacts internal stack traces, and provides a one-click **Report issue** workflow.
+- **Analytics Dashboard:** Latency timeline, P50/P95/P99 distribution, status/outcome breakdown, and request-start throughput.
+
+---
 
 ## Screenshots
 
@@ -21,68 +22,58 @@ TraceBench is a local-first API performance laboratory for running small, contro
 
 ![TraceBench run details and analytics](./docs/screenshots/run-details.png)
 
+---
+
 ## Architecture
 
-```text
-Browser (React / Vite)
-  ├─ Workspace and run analytics
-  └─ /api requests ── Vite proxy ──> FastAPI (127.0.0.1:8000)
-                                      ├─ RunManager / asyncio tasks
-                                      ├─ HTTPX bounded async worker pool
-                                      └─ SQLite run and sample repository
+```mermaid
+flowchart LR
+    Browser["Browser (React / Vite)"]
+    Proxy["TLS Reverse Proxy (Caddy / HTTPS)"]
+    Google["Google OIDC + PKCE"]
+    API["FastAPI Backend (127.0.0.1:8000)"]
+    SecMW["Security Middleware (CORS, CSRF Origin, Headers)"]
+    Auth["Auth & Sessions (HMAC Cookie + Revocation)"]
+    RM["RunManager + Daily Quota Guard"]
+    Exec["Executor (PinnedAsyncHTTPTransport + SSRF Guard)"]
+    DB[("SQLite (Fernet PII Encryption + WAL)")]
+    Ext["Allowlisted External APIs"]
+    Local["Local Dev Target (127.0.0.1:9000)"]
 
-Local test target (127.0.0.1:9000) <── HTTP requests from the executor
+    Browser <-->|"HTTPS (TLS 1.2/1.3)"| Proxy
+    Browser <-->|"OAuth2 Redirect"| Google
+    Proxy <-->|"HTTP (Loopback)"| API
+    API --> SecMW --> Auth
+    API --> SecMW --> RM
+    Auth <-->|"Token Exchange"| Google
+    Auth <-->|"Blind Index + Encrypted PII"| DB
+    RM -->|"Enqueue & Persist"| DB
+    RM --> Exec
+    Exec -->|"Pinned IP + Forced Host + TLS SNI"| Ext
+    Exec -->|"Loopback (Dev)"| Local
 ```
 
-The frontend uses React, TypeScript, React Router, and Recharts. The backend
-uses FastAPI, Pydantic, HTTPX, asyncio, and SQLite. A small sample target is
-provided in `backend/dev_target.py`.
+### Execution & Security Lifecycle
 
-### Execution lifecycle
+1. **Authentication:** Users sign in via `/api/auth/login` (Google OIDC + PKCE). `/api/auth/callback` verifies `state` and `email_verified`, stores encrypted user PII (`users`), creates a server-side session (`sessions`), and sets an `HttpOnly` signed session cookie.
+2. **Request Validation:** `POST /api/v1/runs` checks `Origin`/`Referer` (CSRF), validates user quota, strips/rejects `Host`-overwriting headers, and enforces header/body byte caps and external anti-DDoS limits.
+3. **Target & Connection Pinning:** `validate_target()` checks the domain allowlist and blocklists, resolves DNS, rejects non-public IPs, and `PinnedAsyncHTTPTransport` pins the TCP connection to the validated IP while preserving `Host` and TLS SNI.
+4. **Bounded Execution:** `RunManager` executes the workload with `follow_redirects=False`, `trust_env=False`, and a `10 MB` streamed response cap, then commits summary metrics and samples in one SQLite transaction.
 
-1. The API validates the experiment configuration and accepts only loopback
-   target hosts.
-2. The run is stored and marked `running`; the API returns its run ID.
-3. `RunManager` schedules an asynchronous execution task. A bounded queue and
-   worker pool keep request concurrency within the configured limit.
-4. Each request records its sequence, start offset, latency, HTTP status, and
-   outcome (`success`, `http_error`, `timeout`, or `network_error`).
-5. On successful completion, summary metrics and all request samples are
-   committed in one SQLite transaction. Failed and cancelled runs retain
-   their terminal summary state but do not expose partial samples.
-6. The workspace polls active status. The analytics page reads persisted
-   samples after they are available.
-
-Redirects are not followed. The HTTP client does not inherit environment proxy
-settings. Only one active experiment is supported per backend process.
-
-### Metrics
-
-- A request is successful when its response status is 2xx. Other HTTP statuses
-  are `http_error`; HTTP timeouts and other HTTPX request errors are recorded
-  separately.
-- Average latency is the arithmetic mean of completed request latencies.
-- P50, P95, and P99 use linear interpolation over sorted request latencies at
-  position `(sample_count - 1) × percentile`.
-- Run throughput is completed requests divided by total execution duration in
-  seconds.
-- Error rate is failed requests divided by completed requests. The failure
-  count includes HTTP errors, timeouts, and network errors.
-- The analytics chart’s request-start throughput groups actual samples by
-  their `started_offset_ms` into one-second intervals. It is not a
-  server-side processing metric.
+---
 
 ## Requirements
 
-- Python 3.11 or newer.
-- Node.js 20.19+ or 22.12+ (required by the Vite version in
-  `frontend/package-lock.json`).
-- npm.
+- Python 3.11 or newer
+- Node.js 20.19+ or 22.12+
+- npm
+- (Production) Caddy or another TLS-terminating reverse proxy
+
+---
 
 ## Installation
 
-From the repository root, create and activate a Python environment, then
-install backend dependencies:
+From the repository root, create and activate a Python environment, then install backend dependencies:
 
 ```powershell
 py -3.11 -m venv .venv
@@ -98,28 +89,39 @@ npm ci
 Set-Location ..
 ```
 
-## Run the three local services
+---
+
+## Running Locally
 
 Open three terminals from the repository root.
 
 **1. TraceBench API**
 
+For local HTTP development with Google Auth:
+
 ```powershell
 .\.venv\Scripts\Activate.ps1
 Set-Location backend
+$env:TRACEBENCH_AUTH_ENABLED="true"
+$env:TRACEBENCH_COOKIE_SECURE="false"
+$env:TRACEBENCH_FRONTEND_URL="http://localhost:5173/app"
+$env:GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com"
+$env:GOOGLE_CLIENT_SECRET="your-client-secret"
+$env:GOOGLE_REDIRECT_URI="http://localhost:8000/api/auth/callback"
+$env:TRACEBENCH_SESSION_SECRET="dev-session-secret"
+$env:TRACEBENCH_DB_ENCRYPTION_KEY="dev-db-encryption-key"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-**2. Sample target API**
+*(To test locally without Google OAuth credentials, set `TRACEBENCH_AUTH_ENABLED="false"`.)*
+
+**2. Sample target API (optional local target)**
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 Set-Location backend
 python -m uvicorn dev_target:app --host 127.0.0.1 --port 9000
 ```
-
-The sample target has `GET /api/test` and a five-second `GET /api/slow`
-endpoint for local experiments.
 
 **3. TraceBench frontend**
 
@@ -128,74 +130,74 @@ Set-Location frontend
 npm run dev -- --host 127.0.0.1 --port 5173
 ```
 
-Open <http://127.0.0.1:5173>. Vite forwards `/api` requests to the local
-backend at `127.0.0.1:8000`. The backend stores its SQLite database at
-`backend/data/tracebench.db` by default; set `TRACEBENCH_DB_PATH` to use a
-different local database file.
+Open <http://localhost:5173/app>.
 
-## Example experiment
+---
 
-The workspace form requires confirmation that you are authorized to test the
-target. A matching request configuration for the included sample service is:
+## Production Deployment (TLS + Fail-Closed Secrets)
 
-```json
-{
-  "target_url": "http://127.0.0.1:9000/api/test",
-  "method": "GET",
-  "total_requests": 100,
-  "concurrency": 10,
-  "timeout_seconds": 5,
-  "authorized_target": true
-}
-```
+1. Copy `.env.production.example` to `.env`, set `TRACEBENCH_ENV=production`, `TRACEBENCH_COOKIE_SECURE=true`, and generate strong random values for `TRACEBENCH_SESSION_SECRET` and `TRACEBENCH_DB_ENCRYPTION_KEY`.
+2. Build the frontend (`cd frontend && npm run build`).
+3. Keep Uvicorn bound to `127.0.0.1:8000` and run Caddy with the included `Caddyfile` to automatically provision and renew Let's Encrypt TLS certificates.
 
-The backend also accepts optional request headers and a JSON body. These are
-used for the in-memory request only; run history stores a sanitized target
-label and does not return credentials or request headers.
+---
 
 ## Verification
 
-Run the backend tests from the repository root:
+Run the backend tests from `backend/`:
 
 ```powershell
 Set-Location backend
 ..\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Run frontend checks from `frontend`:
+Run the security & encryption test suite specifically:
+
+```powershell
+Set-Location backend
+..\.venv\Scripts\python.exe -m unittest tests.test_security_fixes -v
+```
+
+Run frontend build & lint checks from `frontend/`:
 
 ```powershell
 npm run build
 npm run lint
 ```
 
-## Project structure
+---
+
+## Project Structure
 
 ```text
+Caddyfile                    TLS reverse proxy configuration for production
+.env.production.example      Production environment variable template
 backend/
   app/
-    db/          SQLite schema, connections, and repository
-    engine/      HTTP execution, request samples, and metrics
-    schemas/     API request and response models
-    services/    Run lifecycle and cancellation manager
-  tests/         API, executor, metrics, persistence, and lifecycle tests
-  dev_target.py  Local target service for development
+    auth/                    Google OIDC + PKCE and server-side session management
+    db/                      SQLite schema, Fernet field encryption, and repository
+    engine/                  SSRF-guarded executor, connection pinning, and metrics
+    schemas/                 Pydantic request/response models and byte/rate limits
+    services/                Run lifecycle, cancellation, and redacted logging
+    config.py                Environment configuration and fail-closed startup checks
+    main.py                  FastAPI routes, CORS/CSRF/security-header middleware
+  tests/                     Security, encryption, API, executor, and lifecycle tests
+  dev_target.py              Local target service for development
 frontend/
   src/
-    components/  Landing page sections
-    pages/       Workspace and run analytics pages
+    components/              Landing page sections
+    pages/                   Workspace (with mode toggle & issue reporting) and RunDetails
 docs/
-  screenshots/   Workspace and run analytics screenshots
+  screenshots/               Workspace and run analytics screenshots
 ```
 
-## Current limitations
+---
 
-- **Loopback targets only.** `localhost`, `127.0.0.1`, and `::1` are the only
-  accepted target hosts. External API support is intentionally unavailable.
-- Only one active experiment is allowed per API process.
-- Request samples are persisted after successful run completion. Failed and
-  cancelled runs do not have partial sample timelines or histograms.
-- The run-history endpoint and dashboard currently load at most the newest
-  100 runs.
-- The application has no user authentication or multi-user access controls.
-  Keep all services bound to loopback and use only on a trusted local machine.
+## Security Fixtures & Operational Safeguards
+
+The following limits and controls are intentionally enforced as security patches to prevent misuse, DDoS amplification, SSRF, and loophole exploitation:
+
+- **Anti-DDoS External Limits:** External targets are capped at `100` total requests and `10` simultaneous connections per run (`TRACEBENCH_MAX_EXTERNAL_REQUESTS`, `TRACEBENCH_MAX_EXTERNAL_CONCURRENCY`), alongside a `20,000` requests/24h per-user quota (`TRACEBENCH_USER_DAILY_REQUEST_QUOTA`) and a single active run per backend process.
+- **High-Risk Target & Loophole Blocking:** While any safe public domain is permitted (unless restricted via `TRACEBENCH_ALLOWED_DOMAINS`), private/link-local/metadata IPs, raw external IP literals, `.gov`/`.mil` domains, banking/financial domains, IP-tracking/shortener/tunnel domains, and password-reset/auth-sensitive URLs are blocked.
+- **Header & Redirect Hardening:** `Host`-overwriting and routing headers (`Host`, `X-Forwarded-Host`, `Forwarded`, etc.) are rejected/stripped, redirects are disabled, and `PinnedAsyncHTTPTransport` pins connections to validated IPs.
+- **Data Minimization & Encryption:** Request samples are persisted only after successful completion (failed/cancelled runs retain summary metadata only). User PII and error reports are encrypted at rest with Fernet (`TRACEBENCH_DB_ENCRYPTION_KEY`), and `google_sub` is stored as an HMAC-SHA256 blind index.
