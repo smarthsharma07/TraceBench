@@ -138,7 +138,17 @@ Open <http://localhost:5173/app>.
 
 1. Copy `.env.production.example` to `.env`, set `TRACEBENCH_ENV=production`, `TRACEBENCH_COOKIE_SECURE=true`, and generate strong random values for `TRACEBENCH_SESSION_SECRET` and `TRACEBENCH_DB_ENCRYPTION_KEY`.
 2. Build the frontend (`cd frontend && npm run build`).
-3. Keep Uvicorn bound to `127.0.0.1:8000` and run Caddy with the included `Caddyfile` to automatically provision and renew Let's Encrypt TLS certificates.
+3. Keep Uvicorn bound to `127.0.0.1:8000` and run Caddy with the included `Caddyfile` (or deploy as a single Render Web Service where FastAPI automatically serves `frontend/dist`).
+
+### Hosted Demo Notes (Render Free Tier vs. Running Locally)
+
+If you use a hosted deployment on **Render's Free Tier** (`0.1 CPU`, `512 MB RAM`), you may notice a few platform limitations that **do not happen when running TraceBench locally on your own machine**:
+
+- **Cold Starts:** Free Render instances spin down after ~15 minutes of inactivity, so the first request after idle time may take 30–60 seconds to wake up.
+- **Ephemeral Storage:** Render's free tier has no persistent disk, so SQLite run history and sessions reset whenever the service restarts or redeploys.
+- **Loopback Targets Disabled:** In hosted production (`TRACEBENCH_ALLOW_LOOPBACK_TARGETS=false`), `localhost` / `127.0.0.1` targets are blocked for security.
+
+When you **run TraceBench locally** (`uvicorn` + `npm run dev`), there are **no cold starts**, your **SQLite database persists** on disk across restarts, and you can benchmark **both local (`localhost` / `127.0.0.1`) and safe external APIs**.
 
 ---
 

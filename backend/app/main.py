@@ -7,6 +7,7 @@ import sqlite3
 import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
+from pathlib import Path
 from urllib.parse import quote, urlparse
 
 from contextlib import asynccontextmanager
@@ -23,7 +24,8 @@ from fastapi import (
     status,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.auth import (
     User,
@@ -604,3 +606,24 @@ async def submit_error_report(
     Record and forward a sanitized issue report without exposing internal stack traces or secrets.
     """
     return await asyncio.to_thread(_save_and_send_error_report, current_user, payload)
+
+
+FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+
+if FRONTEND_DIST.is_dir():
+    assets_dir = FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        if (
+            full_path
+            and candidate.is_relative_to(FRONTEND_DIST.resolve())
+            and candidate.is_file()
+        ):
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
